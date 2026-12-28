@@ -1,6 +1,6 @@
 # Engineering task harness
 
-This candidate uses Pi and the official PLE task protocol. The declared target is `google-cloud/claude-opus-5-5`. The evaluator provides its own credentials for hosted evaluation. Local model access is separate.
+This candidate uses Pi and the official PLE task protocol. The declared target is `google-cloud/gpt-oss-120b`. The evaluator provides its own credentials for hosted evaluation. Local model access is separate.
 
 ## Workflow
 

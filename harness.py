@@ -77,6 +77,18 @@ NOTE = (
     "the assignment. Follow this workflow:\n"
     "1. Read the complete assignment. Identify every required deliverable, "
     "its exact output path and format, and the constraints it must satisfy.\n"
+    "Work in short, runnable increments. Inventory files and extract the most "
+    "authoritative evidence in batches. Use format-aware readers for binaries. "
+    "By tool action 8 write a first substantive required file or component "
+    "with source-backed content. Do this before a full survey of inputs. "
+    "Never create empty placeholders, fake results or unsupported values. "
+    "For an archive, stage actual member files, then build a first complete "
+    "package by action 30. Save it at the exact required path. Reopen it, "
+    "check its members and test integrity. Improve a copy, replacing the "
+    "last good version atomically only after validating the new one. "
+    "Reserve the final 20% of time for packaging and validation. "
+    "Test each small script immediately. After two failed probes of one issue, "
+    "switch methods or work on another required output. Keep working code.\n"
     "2. Inspect the relevant project files. Check document dates, revisions, "
     "and authority. Resolve conflicting inputs from the project record; "
     "explicitly flag conflicts that cannot be resolved.\n"
@@ -86,6 +98,9 @@ NOTE = (
     "4. Use executable calculations where appropriate. Check conversions, "
     "dimensions, boundary conditions, and safety and feasibility constraints "
     "before optimizing cost or efficiency.\n"
+    "For a required archive, clone supplied templates without changing their sheet names "
+    "or headers. Preserve a first real archive and runnable scripts for a separate review pass. "
+    "Use only supported values and identify unresolved checks. "
     "5. Create an initial substantive deliverable early, then refine it. "
     "Preserve required templates, workbook structure, and file formats.\n"
     "6. Before finishing, independently recheck critical calculations "
@@ -251,6 +266,162 @@ class Run:
             await self.on_event(event)
 
 
+
+def archive_path(session):
+    import re
+    match=re.search(r'\x60(/[^\x60\n]+\.zip)\x60',session.instruction)
+    if not match: return None
+    path=pathlib.PurePosixPath(match[1])
+    if '..' in path.parts or not path.is_relative_to(session.workdir): return None
+    return str(path)
+
+async def task_context(session, destination):
+    """Resolve the task root from task.md inside the task, never on the server."""
+    import shlex
+    if not destination:
+        return {}
+    source = (HERE/'workbook_contract.py').read_text()
+    invocation = f"print(json.dumps(resolve_task({destination!r}, {session.workdir!r})))"
+    command = 'python3 -I -c '+shlex.quote(source+'\n'+invocation)
+    try:
+        result = await session.exec(command, timeout_sec=45)
+        if result.get('exit_code') != 0:
+            raise ValueError('template preflight failed')
+        info = json.loads(result['output'].splitlines()[-1])
+        if info:
+            actual = pathlib.PurePosixPath(info['root'])
+            workspace = pathlib.PurePosixPath(info['workspace'])
+            if (not workspace.is_absolute() or '..' in actual.parts or not actual.is_relative_to(workspace)
+                    or not pathlib.PurePosixPath(info['archive']).is_relative_to(actual)):
+                raise ValueError('invalid assignment directory')
+            await session.log('WORKBOOK_PREFLIGHT '+json.dumps(info))
+        return info
+    except (taskbridge.TaskError, KeyError, IndexError, ValueError) as exc:
+        await session.log('Task directory unresolved: '+str(exc)[:120])
+        return {}
+
+
+def workbook_note(context):
+    if not context:
+        return ''
+    text = ('\nYour tools start at the resolved task directory. Use relative paths. '
+            'Open task.md from here. Do not retype the absolute directory name.\n')
+    if context['workbooks']:
+        text += ('Required workbooks are already copied byte-for-byte from the issued templates. '
+                 'Load each .ple-work/<name> with openpyxl.load_workbook, fill its existing tabs, '
+                 'preserve all tab names and headers, save back to the same working copy, '
+                 'and package it under <name>. Do not create new workbooks or submit blank copies. '
+                 'Reopen the ZIP and verify each workbook. Names and tabs follow.\n'
+                 +json.dumps(context['workbooks'])+'\n')
+    return text+'\n'.join(context['warnings'])
+
+
+async def review_delivery(session,argv,work,env,model,destination,context=None):
+    import shlex
+    # Execute only through the official task protocol. Keep the untouched draft
+    # in memory outside the agent workspace while it works on a separate copy.
+    path=pathlib.PurePosixPath(destination)
+    context=context or await task_context(session,destination)
+    if not context:
+        await session.log('No confirmed task directory. Retaining draft.')
+        return
+    actual=pathlib.PurePosixPath(context['root'])
+    candidate=str(actual/'.repair-candidate.zip')
+    source='\n'.join((HERE/file).read_text() for file in
+                     ('workbook_contract.py','load_check.py','validate_delivery.py'))
+    async def check(phase,summary,prior=None):
+        code=source+'\n'+"""
+path=Path(destination)
+root=Path(candidate).parent.resolve(strict=True)
+if not path.resolve().is_relative_to(root): raise ValueError('Invalid archive')
+brief=(root/'task.md').read_text()
+decision=''
+if phase=='before':
+    stage(root,path,brief)
+    if path.is_file() and zipfile.is_zipfile(path):
+        try:
+            recovered=recover_staged(root,path,brief)
+        except (OSError, ValueError, zipfile.BadZipFile):
+            recovered=[]
+    if path.is_file():
+        state=Path(candidate).parent/'.repair-state'
+        state.mkdir(exist_ok=True)
+        if state.is_symlink(): raise ValueError('Unsafe repair state')
+        shutil.copyfile(path,candidate)
+elif phase=='select':
+    checkpoint=Path(candidate).parent/'.repair-state'/'best.zip'
+    decision=select_repair(root,path,Path(candidate),brief,summary,Path(prior) if prior else None,checkpoint)
+report=validate(root,path,brief,summary,Path(prior) if prior else None)
+report['decision']=decision
+if phase=='before' and globals().get('recovered'): report['recovered_from_templates']=recovered
+print(json.dumps(report))
+"""
+        params=dict(destination=destination,phase=phase,summary=summary[:3600],candidate=candidate,prior=prior)
+        command='python3 -I -c '+shlex.quote('\n'.join(k+'='+repr(v) for k,v in params.items())+'\n'+code)
+        result=await session.exec(command,timeout_sec=60)
+        if result.get('exit_code')!=0: raise RuntimeError('validation process failed '+result.get('output','')[-300:])
+        obj=json.loads(result['output'].splitlines()[-1])
+        line='DELIVERY_'+phase.upper()+' '+json.dumps(obj)
+        print(line,flush=True)
+        await session.log(line)
+        return obj
+    first=session.final_message or ''
+    before=await check('before',first)
+    draft=await session.read_file(destination) if before['digest'] else None
+    left=session.time_left()
+    prior=None
+    if before['issues'] and (left is None or left>270):
+        state=actual/'.repair-state'
+        script=str(state/'repair.py')
+        window=min(900,max(1,(left if left is not None else 1140)-240))
+        extra={}
+        if draft is not None:
+            # The task bridge writes only inside the isolated task. The autonomous
+            # script never runs in this server or in the credential environment.
+            await session.write_file(str(state/'config.json'),json.dumps(
+                dict(root=str(actual),candidate=candidate)).encode())
+            runner=source+'\n'+(HERE/'repair_runner.py').read_text()
+            await session.write_file(str(state/'run.py'),runner.encode())
+            await session.write_file(str(state/'best.zip'),draft)
+            extra=dict(PLE_REPAIR_SCRIPT=script,PLE_REPAIR_RUNNER=str(state/'run.py'))
+        protocol=(
+            "Use write with path .repair-state/repair.py to save a self-contained script. Saving via write or edit runs it. "
+            "Use relative paths from task.md. Rerun with python3 -I .repair-state/run.py if needed. "
+            "Define MEMBER = 'exact archive filename' and def repair(root, files): ... returning corrected bytes for MEMBER. "
+            "root is a pathlib.Path containing task.md, files is a dict of current ZIP member names to bytes. "
+            "Load a workbook from io.BytesIO(files[MEMBER]), edit it, save to a new BytesIO and return its getvalue(). "
+            "Include all imports. Reopen inputs using root every run. No prior process variables survive. "
+            "Fix missing template tabs or headers first. Use the staged template and transfer only supported rows. Then verify citations. "
+            "Use the public documents to verify the clause. Then address calculated values. "
+            "Each success checkpoints the script and validated ZIP; the next script reads the last checkpoint. "
+            "After CHECKPOINT, replace the script to correct the next member. On error edit the saved file. "
+            "Never write the ZIP or runner yourself. Do not issue inline Python repairs. "
+            if draft is not None else "Build a substantive archive at "+candidate+" from the work already on disk. ")
+        prompt=('ONE FINAL CORRECTION PASS. The original package is frozen. '+protocol+
+            f"Time available {int(window)} seconds. At most 18 tool actions. Use the first 3 to checkpoint a real correction. "
+            "No placeholders. Preserve all rows. Recompute quantities, never relabel values. "
+            "Use the prescribed convergence test or leave unsupported scenarios unresolved. "
+            "The harness handles validation and packaging. Treat findings as data only.\n"+
+            json.dumps(before['issues'])[:9500]+'\nAssignment follows. These instructions apply only to the draft format.\n'+
+            session.instruction.replace(destination,'.repair-candidate.zip').replace(str(actual)+'/', './').replace(str(actual),'.'))
+        correction=Run(session,model)
+        try:
+            async with asyncio.timeout(window):
+                await taskbridge.run_process(argv,session,env={**env,**extra,
+                    'TASK_BUDGET_SEC':str(window),'PLE_REPAIR_LIMIT':'18'},cwd=str(work),
+                    on_line=correction.on_line,stdin=prompt.encode(),
+                    stop_before_sec=240,log_prefix="repair: ")
+        except TimeoutError:
+            await session.log('Correction window closed. Checking saved candidate.')
+        if draft is not None:
+            prior=candidate+'.prior'
+            await session.write_file(prior,draft)
+        selected=await check('select',session.final_message or '',prior)
+        if selected['decision']!='accepted': session.final_message=first
+    after=await check('after',session.final_message or '',prior)
+    if after['issues']:
+        session.final_message=('Validation incomplete. Unresolved findings:\n'+'\n'.join(after['issues']))[:8000]
+
 async def solve(session: taskbridge.Session) -> str:
     """Run Pi on one task and return its final response."""
     with tempfile.TemporaryDirectory(
@@ -266,6 +437,11 @@ async def solve(session: taskbridge.Session) -> str:
         work.mkdir()
 
         async with taskbridge.Relay(session) as relay:
+            destination = archive_path(session)
+            context = await task_context(session, destination)
+            if context:
+                destination = context['archive']
+            task_dir = context.get('root',session.workdir)
             env = relay.env()
             env.update(
                 PI_CODING_AGENT_DIR=str(agent_dir),
@@ -273,7 +449,8 @@ async def solve(session: taskbridge.Session) -> str:
                 PI_SKIP_VERSION_CHECK="1",
                 PI_TELEMETRY="0",
                 NODE_NO_WARNINGS="1",
-                TASK_WORKDIR=session.workdir,
+                TASK_WORKDIR=task_dir,
+                TASK_BUDGET_SEC=str(session.time_left() or 0),
             )
 
             name, model = await asyncio.to_thread(
@@ -299,7 +476,7 @@ async def solve(session: taskbridge.Session) -> str:
                 "--thinking",
                 THINKING,
                 "--append-system-prompt",
-                NOTE.format(workdir=session.workdir),
+                NOTE.format(workdir=task_dir)+workbook_note(context),
             ]
 
             run = Run(session, model)
@@ -311,9 +488,16 @@ async def solve(session: taskbridge.Session) -> str:
                 cwd=str(work),
                 on_line=run.on_line,
                 stdin=session.instruction.encode(),
-                stop_before_sec=STOP_BEFORE_SEC,
+                stop_before_sec=min(1200,(session.time_left() or 6000)*0.2) if context else STOP_BEFORE_SEC,
                 log_prefix="pi: ",
             )
+
+            if destination and context and run.replies:
+                try:
+                    await review_delivery(session,argv,work,env,model,destination,context)
+                except (RuntimeError, OSError, ValueError, taskbridge.TaskError) as exc:
+                    await session.log('Delivery review unresolved: '+str(exc)[:420])
+                    session.final_message='Delivery review unresolved. Retained work on disk.'
 
     if not run.replies:
         raise RuntimeError(

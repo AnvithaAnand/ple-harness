@@ -1,29 +1,19 @@
-# Submission template: Pi on Claude Opus 5.5
+# Engineering task harness
 
-A working entry for the Physical-Engineering’s Last Exam harness competition: the [Pi](https://github.com/badlogic/pi-mono) coding agent calling `google-cloud/claude-opus-5-5`.
+This candidate uses Pi and the official PLE task protocol. The declared target is `google-cloud/claude-opus-5-5`. The evaluator provides its own credentials for hosted evaluation. Local model access is separate.
 
-## Use it
+## Workflow
 
-1. Click **Use this template**. Public works. Make it private if you add a `.env` with API keys or want to keep your code to yourself, and install the [PLE-submission](https://github.com/apps/ple-submission) app on it.
-2. Clone it next to the competition repository and set `name` in `submission.yaml`.
-3. From the competition repository, check the entry and run the dev set (a `google-cloud` model needs a local proxy, see `docs/models.md`):
-   ```bash
-   uv run python -m kit check ../your-repo
-   uv run python eval/run.py ../your-repo     # writes artifacts/
-   ```
-4. Commit everything, `artifacts/` included, push, and submit the commit on the competition site.
+The server exposes task tools over a relay. For assignments with a declared archive and a task.md ancestor, it resolves the task directory inside the task environment. It matches named spreadsheet deliverables to unambiguous .xlsx templates under templates/ or project/templates/. The agent receives working copies under .ple-work/ and relative paths. The template files remain unchanged.
 
-`artifacts/` already holds a dev-set run of Pi on Claude Opus 5.5 over all 29 dev tasks, so the template can be submitted unchanged. Once you change anything, `name` included, step 3 replaces it with your harness's run.
+The validator reopens archive members. If an invalid workbook has a populated working copy with the required sheets and headers, the harness can restore that copy while preserving the earlier raw archive outside the requested output directory. It does not infer table mappings from tab position. Ambiguous templates and absent evidence need further work.
 
-## Files
+A bounded repair pass runs scripts inside the task container and rechecks the resulting ZIP. The repair runner reads the best accepted checkpoint and commits one improved member at a time. Validation can detect structural and some source or numerical errors. It cannot certify engineering correctness.
 
-| File | Purpose |
-|---|---|
-| `submission.yaml` | The model, and the install and start commands |
-| `serve.py` | The WebSocket endpoint: hands each task to `harness.solve` |
-| `harness.py` | Runs Pi on each task. Edit `NOTE` (prompt), `THINKING`, or `UNKNOWN_MODEL` (limits for a model Pi doesn't know) |
-| `task-tools.ts` | Points Pi's `read`, `write`, `edit` and `bash` tools at the task container |
-| `taskbridge.py` | The competition protocol |
-| `package.json`, `package-lock.json` | Pi 1.1.0 and every package it uses, pinned. To upgrade, edit `package.json`, run `npm install --package-lock-only`, commit both |
-| `artifacts/` | The dev-set artifacts the portal grades, one folder per dev task |
-| `AGENTS.md` | The full rules, for a coding agent working on your entry |
+## Verification
+
+Run `python -B -m unittest discover -s tests -v` from this repository with the Python dependencies installed. The spreadsheet integration test also requires openpyxl and PyMuPDF in the task environment. It skips on a minimal harness-only installation.
+
+Use the current [Google PLE kit](https://github.com/google-research/ple) for a build, artifact review and full check. A full check can make model requests. Store any local configuration outside the repository. Do not commit credentials or mount prior outputs into an agent workspace.
+
+Only the official eval/run.py exporter should populate artifacts/. Generate fresh exports for the intended revision and commit them before final checks. There are no inherited outputs in the candidate tree. An empty artifact review or a successful build alone does not demonstrate submission readiness.

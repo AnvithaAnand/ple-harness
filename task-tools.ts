@@ -156,7 +156,41 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 	// No separate access check: readOp and writeOp report a missing or unwritable file, one round trip fewer.
 	const access = async () => {};
 	// tslint:disable-next-line:no-any
-	const register = (tool: any) => pi.registerTool(inTask(tool, WORKDIR));
+	const repairScript = process.env.PLE_REPAIR_SCRIPT;
+	const runner = process.env.PLE_REPAIR_RUNNER;
+	const maxActions = Number(process.env.PLE_REPAIR_LIMIT || 0);
+	let started = 0;
+	const register = (tool: any) => {
+		const routed = inTask(tool, WORKDIR);
+		if (!maxActions) return pi.registerTool(routed);
+		pi.registerTool({
+			...routed,
+			execute: async (id: string, params: any, signal: any, update: any, ctx: any) => {
+				if (++started > maxActions) {
+					ctx.abort();
+					throw new Error("Repair action limit reached. Retaining checkpoint.");
+				}
+				// In repair mode bind the script to the resolved assignment directory.
+				// Never trust a model-transcribed absolute project name for this file.
+				if (repairScript && ["write","edit"].includes(tool.name) &&
+					typeof params.path === "string" && path.basename(params.path) === "repair.py" &&
+					(params.path === "repair.py" || path.basename(path.dirname(params.path)) === ".repair-state")) {
+					params = {...params, path: repairScript};
+				}
+				const result = await routed.execute(id, params, signal, update, ctx);
+				if (!repairScript || !runner || !["write","edit"].includes(tool.name) ||
+					path.resolve(WORKDIR, params.path || "") !== repairScript) return result;
+				const r = await relay("exec", {
+					command: "cd " + quote(WORKDIR) + " && python3 -I " + quote(runner), timeout_sec: 75,
+				});
+				const message = (r.exit_code === 0 ? "Saved repair result: " :
+					"Repair failed. Edit the saved script. Last checkpoint retained. ") +
+					(r.output || "").slice(-1700);
+				return { ...result, isError: r.exit_code !== 0,
+					content: [...result.content, {type:"text", text:message}] };
+			},
+		});
+	};
 
 	register(
 		createReadToolDefinition(WORKDIR, {
@@ -190,6 +224,31 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 			},
 		}),
 	);
+
+	// Give occasional workflow reminders without changing tool permissions.
+	const start = Date.now();
+	const budget = Number(process.env.TASK_BUDGET_SEC || 0);
+	let count = 0;
+	let reserved = false;
+	pi.on("tool_result", (event) => {
+		count++;
+		const remaining = budget - (Date.now() - start) / 1000;
+		let note = "";
+		if (maxActions) {
+			if (count === 2 || count === 6 || count >= maxActions - 3)
+				note = "Checkpoint a verified edit now using write on " + (repairScript || "the working archive") +
+					". Remaining actions " + Math.max(0,maxActions-count) + ", seconds " + Math.floor(remaining);
+		} else if (!reserved && budget > 0 && remaining <= budget * 0.2) {
+			reserved = true;
+			note = "Use the remaining time to package, reopen and verify the required outputs now.";
+		} else if (count === 6 || count === 12) {
+			note = "Save a required file with substantive evidence now. Work in small tested increments.";
+		} else if (count === 22 || count === 30 || count % 20 === 0) {
+			note = "Check the actual output path now. Finish and validate a complete first delivery before further refinement. Preserve the last working version.";
+		}
+		if (note) return { content: [...event.content, { type: "text" as const,
+			text: "[Harness workflow reminder after action " + count + "] " + note }] };
+	});
 
 	pi.on("before_agent_start", (event) => {
 		event.systemPromptOptions.cwd = WORKDIR;

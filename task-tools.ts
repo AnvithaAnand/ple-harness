@@ -26,6 +26,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import {readFile} from 'node:fs/promises';
 import http from 'node:http';
+import {guard} from './context-budget.cjs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -142,6 +143,7 @@ export function isLocalTemp(p: string, tmp: string): boolean {
 // tslint:disable-next-line:no-default-export
 export default function registerTaskTools(pi: ExtensionAPI) {
 	// pi saves a long command's output to a local temp file and points the model at it; reads of that file stay local.
+	pi.on("before_provider_request", (event, ctx) => guard(event.payload, ctx));
 	const isLocal = (p: string) => isLocalTemp(p, tmpdir());
 
 	const readOp = async (p: string) => {

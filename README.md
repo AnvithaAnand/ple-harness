@@ -17,3 +17,15 @@ Run `python -B -m unittest discover -s tests -v` from this repository with the P
 Use the current [Google PLE kit](https://github.com/google-research/ple) for a build, artifact review and full check. A full check can make model requests. Store any local configuration outside the repository. Do not commit credentials or mount prior outputs into an agent workspace.
 
 Only the official eval/run.py exporter should populate artifacts/. Generate fresh exports for the intended revision and commit them before final checks. There are no inherited outputs in the candidate tree. An empty artifact review or a successful build alone does not demonstrate submission readiness.
+
+## Bounded GPT-OSS requests
+
+The Chat Completions hook counts the outgoing messages and tool schemas using
+o200k_base. It limits returned text, shortens older results first, and omits
+prior reasoning and large saved code bodies from outgoing history. The agent's
+session and files remain intact. Tool result IDs, assignment text and file
+arguments remain available. If the mandatory history cannot fit, the turn
+stops. The limit is 8,000 tokens including the requested completion and a
+320-token allowance. Provider tokenization can differ. Pi auto-retries are
+disabled on this route. Run the context tests with
+`node --test tests/context-budget.test.cjs` after `npm ci`.

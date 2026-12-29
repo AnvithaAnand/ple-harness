@@ -113,6 +113,21 @@ NOTE = (
 )
 
 
+SHORT_CONTEXT = (
+    "\nYour recent tool outputs are shortened on each request. Keep state in small "
+    "runnable files. Query specific fields with Python or read short line ranges. "
+    "Do not dump whole files. Use concise commands and save changes to disk. "
+    "For a required model, create a generator and save a substantive first increment "
+    "to the required path by action 5. Start from any supplied model, add real "
+    "geometry from the assignment and save it before tackling the remaining systems. "
+    "For IFC, check installed libraries early and use the supplied format contract. "
+    "Run the generator after every improvement. Reopen each revision before replacing "
+    "the last working file. Keep a brief progress file with paths and next steps. "
+    "If history is shortened, inspect saved work instead of restarting. "
+    "Concentrate on producing the requested files, then finish promptly."
+)
+
+
 def provider() -> tuple[str, dict[str, Any]]:
     """Return the Pi provider name and its models.json entry."""
     if os.environ.get("ANTHROPIC_BASE_URL"):
@@ -182,7 +197,7 @@ def configure(
         "quietStartup": True,
         "cacheWarming": "off",
         "retry": {
-            "maxRetries": 6,
+            "maxRetries": 0 if model == "gpt-oss-120b" else 6,
             "maxAgentDelayMs": 60000,
         },
     }
@@ -476,7 +491,7 @@ async def solve(session: taskbridge.Session) -> str:
                 "--thinking",
                 THINKING,
                 "--append-system-prompt",
-                NOTE.format(workdir=task_dir)+workbook_note(context),
+                NOTE.format(workdir=task_dir)+workbook_note(context)+(SHORT_CONTEXT if model=="gpt-oss-120b" else ""),
             ]
 
             run = Run(session, model)

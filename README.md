@@ -29,3 +29,21 @@ stops. The limit is 8,000 tokens including the requested completion and a
 320-token allowance. Provider tokenization can differ. Pi auto-retries are
 disabled on this route. Run the context tests with
 `node --test tests/context-budget.test.cjs` after `npm ci`.
+
+## IFC completion review
+
+When the brief names an IFC target and supplied specifications, the harness
+reads the original contract and program before the agent starts. It checks the
+saved STEP file in a separate process using IfcOpenShell. Checks cover document
+structure, aggregation, shape tessellation, footprint, storeys, declared floor
+area and the property and graph schema recognized in the supplied documents.
+The review does not certify layout feasibility or compliance with all prose
+constraints. Explicit successful file reads are tracked separately from shell
+commands that mention a file and from validator reads. A read can cover only
+part of a document.
+
+Unresolved checks trigger one additional session with the assignment and
+findings, limited to 16 actions and at most 1,100 seconds subject to the task
+deadline. The harness reopens the saved file and restores the previous bytes
+if a repair loses existing usable shapes, breaks parsing or deletes the file.
+Logs record the before and after issues and a digest of the checked file.

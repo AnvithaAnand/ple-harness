@@ -236,7 +236,10 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 		count++;
 		const remaining = budget - (Date.now() - start) / 1000;
 		let note = "";
-		if (maxActions) {
+		if (maxActions && process.env.PLE_IFC_REPAIR) {
+            if (count === 4 || count === 9 || count >= maxActions - 3)
+                note = "Save the corrected IFC on disk now and check its contents. Actions left: " + (maxActions-count);
+        } else if (maxActions) {
 			if (count === 2 || count === 6 || count >= maxActions - 3)
 				note = "Checkpoint a verified edit now using write on " + (repairScript || "the working archive") +
 					". Remaining actions " + Math.max(0,maxActions-count) + ", seconds " + Math.floor(remaining);

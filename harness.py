@@ -42,6 +42,7 @@ import tempfile
 from typing import Any
 
 import taskbridge
+import completion
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -222,9 +223,12 @@ class Run:
 
     def __init__(self, session: taskbridge.Session, model: str):
         self.session, self.model, self.replies = session, model, 0
+        self.pending, self.reads, self.commands = {}, set(), set()
+        self.names, self.model_failed = [], False
 
     async def on_event(self, event: dict[str, Any]) -> None:
         """Update the final message and usage from a Pi event."""
+        completion.record(event,self.pending,self.reads,self.commands,self.session.workdir,self.names)
         kind, message = event.get("type"), event.get("message") or {}
 
         if kind == "message_end" and message.get("role") == "assistant":
@@ -242,6 +246,7 @@ class Run:
                 self.session.final_message = text.strip()
 
             if message.get("stopReason") == "error":
+                self.model_failed=True
                 await self.session.log(
                     f"pi: model error: {message.get('errorMessage')}"
                 )
@@ -495,6 +500,18 @@ async def solve(session: taskbridge.Session) -> str:
             ]
 
             run = Run(session, model)
+            ifc = await completion.prepare(session) if not destination else None
+            if ifc:
+                run.names = ifc["names"]
+                argv[-1] += (
+                    "\nRead the public inputs before writing. Use the read tool on " +
+                    ", ".join(ifc["sources"]) + ". Inspect the supplied example for syntax. "
+                    "A shell containing only names has no usable geometry. Write and execute "
+                    "a small Python STEP generator instead of typing a raw model from scratch. "
+                    "Preserve the project, units and site. Add solids, relationships and property "
+                    "sets from the contract. Reopen the saved result and check completeness. "
+                    "There is no BIM library in the task environment."
+                )
 
             done = await taskbridge.run_process(
                 argv,
@@ -503,10 +520,23 @@ async def solve(session: taskbridge.Session) -> str:
                 cwd=str(work),
                 on_line=run.on_line,
                 stdin=session.instruction.encode(),
-                stop_before_sec=min(1200,(session.time_left() or 6000)*0.2) if context else STOP_BEFORE_SEC,
+                stop_before_sec=min(1200,(session.time_left() or 6000)*0.2) if (context or ifc) else STOP_BEFORE_SEC,
                 log_prefix="pi: ",
             )
 
+            if ifc and run.replies:
+                async def repair_ifc(prompt,window):
+                    session.final_message = ""
+                    await taskbridge.run_process(
+                        argv,session,env={**env,"TASK_BUDGET_SEC":str(window),
+                                          "PLE_REPAIR_LIMIT":"16","PLE_IFC_REPAIR":"1"},
+                        cwd=str(work),on_line=run.on_line,stdin=prompt.encode(),
+                        stop_before_sec=90,log_prefix="IFC repair: ")
+                try:
+                    await completion.review(session,ifc,run,repair_ifc)
+                except (ValueError,OSError,RuntimeError,taskbridge.TaskError) as exc:
+                    await session.log("IFC check incomplete: "+type(exc).__name__)
+                    session.final_message="IFC check incomplete. Saved output remains unverified."
             if destination and context and run.replies:
                 try:
                     await review_delivery(session,argv,work,env,model,destination,context)

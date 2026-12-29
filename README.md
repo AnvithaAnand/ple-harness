@@ -63,14 +63,20 @@ dispatcher still rejects unknown names.
 
 ## Calculation checks for archives
 
-When a required calculation workbook contains a three-column component, basis and
-quantity table, the task process looks for a compatible source column in project
-spreadsheets. The model receives a bounded preview and chooses the inclusive
-detail rows, component scope and converted subtotal. Writing calculation.json
-executes a local check, adds the range, formula and units, then reopens the
-candidate archive. A saved partial total is protected during later repair.
+For compatible schedules, the model selects a source workbook, worksheet,
+detail range, group column and value, applicability statement, operation,
+units and destination. The task process ignores model-proposed answers. It
+reopens the source, checks the selection against the entire group, rejects
+nonliteral values and rows marked reserved or excluded, checks dimensional
+compatibility and computes a sum, mean, minimum or maximum using decimal
+arithmetic. Only contiguous detail groups and supported units are accepted.
 
-The checker distinguishes newly populated numerical rows from verified sums.
-It cannot infer every table layout, load combination or governing range. A
-matching arithmetic check does not certify engineering applicability. Code
-outside this entry holds the task-specific fixtures and past results.
+The writer preserves the current archive, adds a source trace in the destination
+cell comment and reads the candidate ZIP back. It checks the saved number,
+row identity, unit header and scope before atomically publishing a partial ZIP.
+The existing repair selector protects verified claims and prior numerical rows.
+Declared worksheet tables can supply a schema when no template was issued.
+
+The preview is bounded and may omit relevant sources. Group membership and
+arithmetic do not establish that the selected scope governs a design. Review
+unresolved requirements separately. Task-specific fixtures stay outside Git.

@@ -274,7 +274,12 @@ def validate(root,path,brief,summary='',baseline=None):
                 doc=ezdxf.read(io.StringIO(b.decode('utf8',errors='replace')))
                 if not len(doc.modelspace()): issue(n,'empty drawing')
         except Exception: issue(n,'cannot parse')
-    if any(n.endswith('.xlsx') and n not in rules['sheets'] for n in rules['names']):
+    if 'explicit_tables' in globals():
+        declared=globals()['explicit_tables'](brief)
+    else:
+        from calculation import explicit_tables
+        declared=explicit_tables(brief)
+    if any(n.endswith('.xlsx') and n not in rules['sheets'] and n not in declared for n in rules['names']):
         issue('unresolved','no matching workbook template')
     # The protocol sends the numerical module inline under python -I.
     if 'numerical_review' in globals():

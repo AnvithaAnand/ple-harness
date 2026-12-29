@@ -147,7 +147,8 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 	// Keep recovery in the same Pi session, with the original assignment,
 	// tool/result pairs and the outgoing token guard. Never parse a failed
 	// generation into an action. The new model turn must make its own call.
-	let pendingNameError = false;
+	let pendingCorrection = "";
+	let writeFields = "";
 	let corrected = false;
 	let declared: string[] = [];
 	pi.on("before_provider_request", (event, ctx) => {
@@ -155,6 +156,10 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 		if (body?.model !== "gpt-oss-120b") return;
 		declared = (body.tools ?? []).map((tool: any) => tool.function?.name)
 			.filter((name: unknown) => typeof name === "string");
+		const params = body.tools?.find((t: any) => t.function?.name === "write")?.function?.parameters;
+		const fields = ["path", "content"];
+		writeFields = fields.every(k => params?.required?.includes(k) && params?.properties?.[k]?.type === "string")
+			? fields.map(k => k + ": " + params.properties[k].type).join(", ") : "";
 		const system = body.messages?.find((m: any) => m.role === "system");
 		if (declared.length && typeof system?.content === "string") {
 			const rule = "Use only these exact tool names: " + declared.join(", ") +
@@ -167,12 +172,23 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 	});
 	pi.on("turn_end", event => {
 		const msg = event.message as any;
-		pendingNameError = !corrected && declared.length > 0 && event.outcome === "error" &&
-			!event.toolResults.length && msg?.stopReason === "error" &&
-			/tool call validation failed:.*not in request\.tools/i.test(msg.errorMessage ?? "");
+		pendingCorrection = "";
+		if (corrected || !declared.length || event.outcome !== "error" || event.toolResults.length ||
+			msg?.stopReason !== "error" || msg.content?.some((p: any) => p.type === "toolCall")) return;
+		const error = msg.errorMessage ?? "";
+		if (/tool call validation failed:.*not in request\.tools/i.test(error)) {
+			pendingCorrection = "Tool name rejected before dispatch. No action ran on that turn. " +
+				"Choose a fresh call using exactly one bare name from: " + declared.join(", ") + ".";
+		} else if (writeFields &&
+			/tool call validation failed:\s*parameters for tool write did not match schema:\s*errors:\s*\[missing properties:\s*'path',\s*'content'\]\s*$/i.test(error)) {
+			pendingCorrection = "Write rejected before dispatch. No action ran on that turn. " +
+				"Make one fresh write call. Required top-level arguments: " + writeFields +
+				". Supply the intended filename as path and the complete file text as content. " +
+				"For a JSON file, serialize the object as the content string. Do not pass its fields as tool arguments.";
+		}
 	});
 	pi.on("agent_before_settle", event => {
-		if (event.outcome !== "error" || !pendingNameError || corrected) return;
+		if (event.outcome !== "error" || !pendingCorrection || corrected) return;
 		// The draft and repair processes share this private task directory.
 		// Never create another retry after the first process used it.
 		const dir = process.env.PI_CODING_AGENT_DIR;
@@ -180,13 +196,12 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 		try {
 			writeFileSync(path.join(dir, ".name-recovery"), "used", {flag:"wx", mode:0o600});
 		} catch { return; }
-		pendingNameError = false;
+		const instruction = pendingCorrection;
+		pendingCorrection = "";
 		corrected = true;
 		return {
-			entries: [{type: "custom_message" as const, customType: "tool-name-correction",
-				display: false, content: "Tool name rejected before dispatch. No action ran on that turn. " +
-					"Choose a fresh call using exactly one bare name from: " + declared.join(", ") +
-					". Do not repeat completed actions."}],
+			entries: [{type: "custom_message" as const, customType: "tool-validation-correction",
+				display: false, content: instruction + " Do not repeat completed actions."}],
 			continue: true
 		};
 	});

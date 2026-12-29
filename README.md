@@ -55,8 +55,7 @@ Logs record the before and after issues and a digest of the checked file.
 ### GPT-OSS tool recovery
 
 The extension derives the exact function names from each outgoing tool schema.
-A pre-dispatch rejection for an undeclared name may trigger one corrected model
-turn, subject to the same context and response budgets. The draft and repair
+An undeclared tool name or the specific pre-dispatch rejection for a write missing both required strings may trigger one corrected model turn within the same context and response budgets. The draft and repair
 share a per-task retry marker. Error text never supplies tool arguments.
 Only a fresh, valid model tool call can trigger execution. The normal tool
 dispatcher still rejects unknown names.
@@ -80,3 +79,8 @@ Declared worksheet tables can supply a schema when no template was issued.
 The preview is bounded and may omit relevant sources. Group membership and
 arithmetic do not establish that the selected scope governs a design. Review
 unresolved requirements separately. Task-specific fixtures stay outside Git.
+
+The write correction reads the field types from the actual outbound schema.
+Only the exact missing-pair validation failure qualifies. A partial call, a
+dispatched action or a second rejection cannot trigger this recovery. The
+model must supply a new call. Error messages never supply filenames or data.

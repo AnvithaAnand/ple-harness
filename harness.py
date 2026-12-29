@@ -225,12 +225,17 @@ class Run:
         self.session, self.model, self.replies = session, model, 0
         self.pending, self.reads, self.commands = {}, set(), set()
         self.names, self.model_failed = [], False
+        self.checkpoints = None
 
     async def on_event(self, event: dict[str, Any]) -> None:
         """Update the final message and usage from a Pi event."""
         completion.record(event,self.pending,self.reads,self.commands,self.session.workdir,self.names)
         kind, message = event.get("type"), event.get("message") or {}
 
+        if kind == "tool_execution_end" and self.checkpoints:
+            self.checkpoints.actions += 1
+            if event.get("toolName") in ("write","edit","bash"):
+                await self.checkpoints.observe()
         if kind == "message_end" and message.get("role") == "assistant":
             # A failed model call is not an answer.
             if message.get("stopReason") != "error":
@@ -358,6 +363,9 @@ if not path.resolve().is_relative_to(root): raise ValueError('Invalid archive')
 brief=(root/'task.md').read_text()
 decision=''
 if phase=='before':
+    if Path(candidate).is_file() and not Path(candidate).is_symlink() and zipfile.is_zipfile(candidate):
+        path.parent.mkdir(exist_ok=True,parents=True)
+        consider(root,path,Path(candidate),brief,summary)
     stage(root,path,brief)
     if path.is_file() and zipfile.is_zipfile(path):
         try:
@@ -388,7 +396,7 @@ print(json.dumps(report))
         return obj
     first=session.final_message or ''
     before=await check('before',first)
-    draft=await session.read_file(destination) if before['digest'] else None
+    draft=await session.read_file(destination) if before['digest'] and before['files'] else None
     left=session.time_left()
     prior=None
     if before['issues'] and (left is None or left>270):
@@ -500,10 +508,19 @@ async def solve(session: taskbridge.Session) -> str:
                 NOTE.format(workdir=task_dir)+workbook_note(context)+(SHORT_CONTEXT if model=="gpt-oss-120b" else ""),
             ]
 
+            if destination and context:
+                argv[-1] += ("\nFor this archive, start by writing build_submission.py. Write or edit this "
+                    "script to run automatically from the assignment root. Use the issued templates and "
+                    "generate real data with available sources. Write the candidate ZIP to .repair-candidate.zip. "
+                    "Use relative paths and include the exact filenames. Do not zip untouched templates.")
+                env["PLE_ARCHIVE_BUILD"]="1"
             run = Run(session, model)
             ifc = await completion.prepare(session) if not destination else None
             if ifc:
                 run.names = ifc["names"]
+                run.checkpoints = completion.Checkpoints(session,ifc)
+                await run.checkpoints.start()
+                env.update(PLE_IFC_TARGET=ifc["target"], PLE_IFC_COPY=run.checkpoints.candidate)
                 argv[-1] += (
                     "\nRead the public inputs before writing. Use the read tool on " +
                     ", ".join(ifc["sources"]) + ". Inspect the supplied example for syntax. "
@@ -511,7 +528,11 @@ async def solve(session: taskbridge.Session) -> str:
                     "a small Python STEP generator instead of typing a raw model from scratch. "
                     "Preserve the project, units and site. Add solids, relationships and property "
                     "sets from the contract. Reopen the saved result and check completeness. "
-                    "There is no BIM library in the task environment."
+                    "There is no BIM library in the task environment. "
+                    "Use only .ple-work/candidate.ifc for edits. It is seeded with the original model. "
+                    "Write a complete build_model.py in the workdir. Each write or edit to that script "
+                    "executes it automatically. Use Python stdlib, create real shapes early and save "
+                    "to .ple-work/candidate.ifc. The harness selects and reopens the best version."
                 )
 
             done = await taskbridge.run_process(
@@ -526,11 +547,11 @@ async def solve(session: taskbridge.Session) -> str:
             )
 
             if ifc and run.replies:
-                async def repair_ifc(prompt,window):
+                async def repair_ifc(prompt,window,slots):
                     session.final_message = ""
                     await taskbridge.run_process(
                         argv,session,env={**env,"TASK_BUDGET_SEC":str(window),
-                                          "PLE_REPAIR_LIMIT":"16","PLE_IFC_REPAIR":"1"},
+                                          "PLE_REPAIR_LIMIT":str(slots),"PLE_IFC_REPAIR":"1"},
                         cwd=str(work),on_line=run.on_line,stdin=prompt.encode(),
                         stop_before_sec=90,log_prefix="IFC repair: ")
                 try:

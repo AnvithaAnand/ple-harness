@@ -210,11 +210,14 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 	let started = 0;
 	const register = (tool: any) => {
 		const routed = inTask(tool, WORKDIR);
-		if (!maxActions) return pi.registerTool(routed);
+		const output = process.env.PLE_IFC_TARGET;
+        const copy = process.env.PLE_IFC_COPY;
+        const script = output ? "build_model.py" : process.env.PLE_ARCHIVE_BUILD ? "build_submission.py" : "";
+        if (!maxActions && !script) return pi.registerTool(routed);
 		pi.registerTool({
 			...routed,
 			execute: async (id: string, params: any, signal: any, update: any, ctx: any) => {
-				if (++started > maxActions) {
+				if (maxActions && ++started > maxActions) {
 					ctx.abort();
 					throw new Error("Repair action limit reached. Retaining checkpoint.");
 				}
@@ -225,7 +228,18 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 					(params.path === "repair.py" || path.basename(path.dirname(params.path)) === ".repair-state")) {
 					params = {...params, path: repairScript};
 				}
-				const result = await routed.execute(id, params, signal, update, ctx);
+				const changesFile = ["write","edit"].includes(tool.name) && typeof params.path === "string";
+                if (changesFile && output && copy && path.resolve(WORKDIR,params.path) === path.resolve(WORKDIR,output))
+                    params = {...params, path: copy};
+                const result = await routed.execute(id, params, signal, update, ctx);
+                if (changesFile && script && !result.isError &&
+                    path.resolve(WORKDIR,params.path) === path.resolve(WORKDIR,script)) {
+                    const ran = await relay("exec", {command: "cd " + quote(WORKDIR) +
+                        " && python3 -I " + quote(script), timeout_sec: 75});
+                    const text = "Script exit " + ran.exit_code + ". " +
+                        (ran.output || "").slice(-1500) + " Check saved output, edit the script if needed.";
+                    return {...result,isError:ran.exit_code!==0,content:[...result.content,{type:"text",text}]};
+                }
 				if (!repairScript || !runner || !["write","edit"].includes(tool.name) ||
 					path.resolve(WORKDIR, params.path || "") !== repairScript) return result;
 				const r = await relay("exec", {

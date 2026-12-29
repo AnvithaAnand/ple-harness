@@ -131,55 +131,149 @@ async def validate(raw,spec):
     return dict(opened=False,issues=['IFC inspection failed or timed out; geometry unverified'])
 
 
-async def review(session,ctx,run,repair):
-    target=ctx['target']
-    async def check(stage):
-        raw=await get(session,target)
-        result=await validate(raw,ctx['spec'])
-        issues=result['issues']
-        if ctx['missing']:
-            issues.append('Unverified source: '+', '.join(ctx['missing']))
-        if raw and raw==ctx['starter']:
-            issues.append('File unchanged from issued starter')
-        unseen=sorted(set(ctx['sources'])-run.reads)
-        if unseen:
-            issues.append('No confirmed read of '+', '.join(unseen)+'. Inspect the relevant sections with read.')
-        result.update(target=target, sources=ctx['sources'], read=sorted(run.reads),
-                      shell_mentions=sorted(run.commands), bytes=len(raw or b''),
-                      sha256=hashlib.sha256(raw or b'').hexdigest())
-        await session.log('IFC_'+stage+' '+json.dumps(result)[:7000])
-        return raw,result
+def digest(raw):
+    return hashlib.sha256(raw or b'').hexdigest()
 
-    draft,before=await check('BEFORE')
-    if not before['issues']:
-        await session.log('IFC review: no structural findings. No repair requested.')
-        return
+
+def improves(old, new):
+    """Require a substantive, non-regressing change, independent of agent reads."""
+    if not new.get("opened") or new.get("usable_shapes",0) < 1:
+        return False
+    if not new["issues"]:
+        return bool(old.get("issues")) or not old.get("opened")
+    if not old.get("opened"):
+        return True
+    for field in ("projects","sites"):
+        if old.get(field)==1 and new.get(field)!=1:
+            return False
+    for field in ("usable_shapes","storeys","networks"):
+        if new.get(field,0)<old.get(field,0):
+            return False
+    def covered(r):
+        return {(b["id"], b.get("kind"), b.get("phase")) for b in r.get("buildings",[])
+                if b.get("shape") and b.get("id")}
+    if not covered(old).issubset(covered(new)):
+        return False
+    if not old["issues"]:
+        return False
+    # Keep every verified component. Count improvements in real geometry,
+    # linked identities and networks, never in the document-read history.
+    def measure(r):
+        return (r.get("usable_shapes",0),len(covered(r)),r.get("networks",0),
+                -len(r["issues"]))
+    return measure(new)>measure(old)
+
+
+class Checkpoints:
+    def __init__(self,session,ctx):
+        self.s=session
+        self.ctx=ctx
+        self.target=ctx["target"]
+        self.candidate=".ple-work/candidate.ifc"
+        self.best=ctx["starter"]
+        self.report={}
+        self.history={}
+        self.changes=0
+        self.actions=0
+        self.lock=asyncio.Lock()
+
+    async def put(self,path,raw):
+        await self.s.write_file(posixpath.join(self.s.workdir,path),raw)
+        if await get(self.s,path)!=raw:
+            raise ValueError("saved file failed readback")
+
+    async def inspect(self,raw):
+        key=digest(raw)
+        if key not in self.history:
+            self.history[key]=await validate(raw,self.ctx['spec'])
+        return self.history[key]
+
+    async def start(self):
+        self.report=await self.inspect(self.best)
+        if self.best:
+            await self.put(self.candidate,self.best)
+
+    async def observe(self):
+        async with self.lock:
+            # Inspect even direct shell writes to the official destination.
+            # Keep the last verified bytes outside of the agent's workspace.
+            target=await get(self.s,self.target)
+            self.last=None
+            for path,raw in ((self.target,target),(self.candidate,await get(self.s,self.candidate))):
+                if path==self.target and raw==self.best:
+                    continue
+                report=await self.inspect(raw)
+                if raw==self.best:
+                    continue
+                self.last=(raw,report)
+                if raw!=self.ctx['starter'] and improves(self.report,report):
+                    self.best,self.report=raw,report
+                    self.changes+=1
+                    await self.s.log("IFC_CHECKPOINT "+json.dumps(dict(
+                        sha256=digest(raw),source=path,shapes=report['usable_shapes'],
+                        issues=len(report['issues']))))
+            if self.best and target!=self.best:
+                await self.put(self.target,self.best)
+
+    async def status(self,stage,run,*,final=False):
+        await self.observe()
+        raw=await get(self.s,self.target if final else self.candidate)
+        result=await validate(raw,self.ctx['spec'])
+        issues=result['issues']
+        if self.ctx['missing']:
+            issues.append('Unverified source: '+', '.join(self.ctx['missing']))
+        if raw and raw==self.ctx['starter']:
+            issues.append('File unchanged from issued starter')
+        if not final and raw!=self.best:
+            issues.append('Candidate has not improved the protected deliverable')
+        if not run.reads.issuperset(self.ctx['sources']):
+            issues.append('No confirmed read of '+', '.join(sorted(set(self.ctx['sources'])-run.reads)))
+        result.update(target=self.target,source=self.target if final else self.candidate,
+            sources=self.ctx['sources'],read=sorted(run.reads),shell_mentions=sorted(run.commands),
+            bytes=len(raw or b''),sha256=digest(raw),best=digest(self.best),promotions=self.changes)
+        await self.s.log('IFC_'+stage+' '+json.dumps(result)[:7000])
+        return result
+
+
+async def review(session,ctx,run,repair):
+    state=run.checkpoints
+    report=await state.status('BEFORE',run)
     left=session.time_left()
-    window=min(1100,(left if left is not None else 1200)-95)
-    if window>=30 and not run.model_failed:
-        prompt=(session.instruction+'\n\nONE FINAL CORRECTION PASS. Reopen and fix '+target+
-                ' on disk before finishing. The automatic checks found:\n- '+
-                '\n- '.join(before['issues'])[:1800]+
-                '\nRelevant sources: '+', '.join(ctx['sources'])+
-                '. Agent reads so far: '+str(sorted(run.reads))+
-                '. Read the required sections. Use a saved Python generator to emit STEP, '
-                'using the supplied example for syntax only. Work in small scripts. '
-                'Run the generator early and update the actual target incrementally. '
-                'Check the resulting entities. Report only changes saved on disk.')
+    deadline=asyncio.get_running_loop().time()+min(1100,(left if left is not None else 1200)-95)
+    # Two slices of the same action and time allowance. Ending a process with
+    # only reads can no longer terminate a repair of an invalid model.
+    state.actions=0
+    for i in range(2):
+        if not report['issues'] or run.model_failed:
+            break
+        remaining=deadline-asyncio.get_running_loop().time()
+        slots=16-state.actions
+        if remaining<30 or slots<=0:
+            break
+        if state.best:
+            await state.put(state.candidate,state.best)
+        window=min(remaining,650) if i==0 else remaining
+        before=state.changes
+        prompt=(session.instruction+'\n\nBOUNDED CORRECTION '+str(i+1)+
+            '. The actual target is protected. The best available copy is '+state.candidate+
+            '. The checks on your last attempt found:\n- '+'\n- '.join(report['issues'])[:1350]+
+            '\nConfirmed agent reads: '+str(sorted(run.reads))+
+            '. Reading documents alone cannot repair geometry. Use write on build_model.py NOW. '
+            'It is executed automatically from the assignment directory after write or edit. '
+            'Use Python standard library and the supplied source files. Emit actual STEP geometry '
+            'and related properties into '+state.candidate+'. Start with a small working solid. '
+            'Check script output. Keep the original project, units, site and any working solids. '
+            'Never emit placeholders. Work incrementally on disk. Only a reopened improvement counts.')
         try:
             async with asyncio.timeout(window):
-                await repair(prompt,window)
+                await repair(prompt,window,min(slots,9) if i==0 else slots)
         except (TimeoutError,RuntimeError,taskbridge.TaskError,OSError) as exc:
             await session.log('IFC correction stopped: '+type(exc).__name__)
+        report=await state.status('AFTER_'+str(i+1),run)
+        if before==state.changes and report['issues']:
+            await session.log('IFC no accepted file change. Retain checkpoint and use remaining budget.')
+    final=await state.status('FINAL',run,final=True)
+    if final['issues']:
+        session.final_message=('IFC checks unresolved for '+state.target+': '+'; '.join(final['issues']))[:3600]
     else:
-        await session.log('IFC correction skipped: model error or insufficient task time')
-    raw,after=await check('AFTER')
-    if draft and (not raw or (before['opened'] and not after['opened']) or
-                  before.get('usable_shapes',0)>after.get('usable_shapes',0)):
-        await session.write_file(posixpath.join(session.workdir,target),draft)
-        _,after=await check('RESTORED')
-    if after['issues']:
-        session.final_message=('IFC checks unresolved for '+target+': '+'; '.join(after['issues']))[:3600]
-    else:
-        session.final_message=('Reopened '+target+' and passed local structural checks. '
-                               'Site feasibility remains unverified.')
+        session.final_message='Reopened '+state.target+' and passed local structural checks. Site feasibility remains unverified.'

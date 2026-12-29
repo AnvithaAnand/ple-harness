@@ -42,10 +42,14 @@ constraints. Explicit successful file reads are tracked separately from shell
 commands that mention a file and from validator reads. A read can cover only
 part of a document.
 
-Unresolved checks trigger one additional session with the assignment and
-findings, limited to 16 actions and at most 1,100 seconds subject to the task
-deadline. The harness reopens the saved file and restores the previous bytes
-if a repair loses existing usable shapes, breaks parsing or deletes the file.
+The IFC draft starts as a separate working copy. Writing or editing
+build_model.py executes that file inside the task container. The harness
+reopens the candidate after tool actions, compares structural evidence and
+protects the best bytes in the evaluator session. The repair budget is shared
+by at most two slices totalling 16 tool actions and 1,100 seconds. A change
+in source-read coverage alone cannot promote a file. A saved partial design
+can still have unresolved requirements. In archive tasks, build_submission.py
+runs in the assignment directory and writes .repair-candidate.zip for review.
 Logs record the before and after issues and a digest of the checked file.
 
 ### GPT-OSS tool recovery

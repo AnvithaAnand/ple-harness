@@ -60,3 +60,17 @@ turn, subject to the same context and response budgets. The draft and repair
 share a per-task retry marker. Error text never supplies tool arguments.
 Only a fresh, valid model tool call can trigger execution. The normal tool
 dispatcher still rejects unknown names.
+
+## Calculation checks for archives
+
+When a required calculation workbook contains a three-column component, basis and
+quantity table, the task process looks for a compatible source column in project
+spreadsheets. The model receives a bounded preview and chooses the inclusive
+detail rows, component scope and converted subtotal. Writing calculation.json
+executes a local check, adds the range, formula and units, then reopens the
+candidate archive. A saved partial total is protected during later repair.
+
+The checker distinguishes newly populated numerical rows from verified sums.
+It cannot infer every table layout, load combination or governing range. A
+matching arithmetic check does not certify engineering applicability. Code
+outside this entry holds the task-specific fixtures and past results.

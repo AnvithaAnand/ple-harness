@@ -213,7 +213,7 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 		const output = process.env.PLE_IFC_TARGET;
         const copy = process.env.PLE_IFC_COPY;
         const script = output ? "build_model.py" : process.env.PLE_ARCHIVE_BUILD ? "build_submission.py" : "";
-        if (!maxActions && !script) return pi.registerTool(routed);
+        if (!maxActions && !script && !process.env.PLE_CALCULATION) return pi.registerTool(routed);
 		pi.registerTool({
 			...routed,
 			execute: async (id: string, params: any, signal: any, update: any, ctx: any) => {
@@ -232,6 +232,13 @@ export default function registerTaskTools(pi: ExtensionAPI) {
                 if (changesFile && output && copy && path.resolve(WORKDIR,params.path) === path.resolve(WORKDIR,output))
                     params = {...params, path: copy};
                 const result = await routed.execute(id, params, signal, update, ctx);
+                if (changesFile && process.env.PLE_CALCULATION && !result.isError &&
+                    path.resolve(WORKDIR,params.path) === path.resolve(WORKDIR,"calculation.json")) {
+                    const calc = await relay("exec", {command:"cd "+quote(WORKDIR)+
+                        " && python3 -I .ple-work/apply.py", timeout_sec:60});
+                    return {...result,isError:calc.exit_code!==0,
+                        content:[{type:"text",text:(calc.output || "").slice(-1100)}]};
+                }
                 if (changesFile && script && !result.isError &&
                     path.resolve(WORKDIR,params.path) === path.resolve(WORKDIR,script)) {
                     const ran = await relay("exec", {command: "cd " + quote(WORKDIR) +

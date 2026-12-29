@@ -19,6 +19,8 @@ def numeric(x):
 
 def requirements(root, brief):
     names=re.findall(r'(?m)^\s*(?:\*\*)?\d+[.)]\s*\x60([^\x60]+\.\w+)\x60',brief)
+    if not names:
+        names=re.findall(r'(?m)^\s*\|\s*`([\w.-]+\.\w+)`\s*\|',brief)
     sheets={}
     problems=[]
     templates, warnings=template_map(root,brief)
@@ -280,6 +282,11 @@ def validate(root,path,brief,summary='',baseline=None):
     else:
         from load_check import numerical_review as review
     load_status=review(root,brief,data,claims,rules,workbook,issues,checks) or {}
+    if 'review_sections' in globals():
+        sections=globals()['review_sections']
+    else:
+        from calculation import review_sections as sections
+    load_status.update(sections(root,brief,data,workbook,issues))
     find=source_pages(root)
     for source,text in claims.items():
         if source.endswith('.md'):
@@ -372,11 +379,11 @@ def validate(root,path,brief,summary='',baseline=None):
 def coverage(report):
     """Missing columns suppress downstream findings. Never reward hiding them."""
     return (report.get('schema_gaps',0), -len(report.get('matched_loads',[])),
-            -len(report.get('checked_loads',[])), len(report['issues']))
+            -len(report.get('checked_loads',[])), -len(report.get('verified_totals',[])), len(report['issues']))
 
 
 def preserves_checks(before,after):
-    for key in ('checked_loads','matched_loads'):
+    for key in ('checked_loads','matched_loads','verified_totals','calculated_rows'):
         if not set(before.get(key,[])).issubset(after.get(key,[])):
             return False
     return True

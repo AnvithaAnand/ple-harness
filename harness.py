@@ -235,6 +235,7 @@ class Run:
             # A failed model call is not an answer.
             if message.get("stopReason") != "error":
                 self.replies += 1
+                self.model_failed = False
 
             text = "\n".join(
                 b.get("text", "")

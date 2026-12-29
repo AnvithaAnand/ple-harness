@@ -47,3 +47,12 @@ findings, limited to 16 actions and at most 1,100 seconds subject to the task
 deadline. The harness reopens the saved file and restores the previous bytes
 if a repair loses existing usable shapes, breaks parsing or deletes the file.
 Logs record the before and after issues and a digest of the checked file.
+
+### GPT-OSS tool recovery
+
+The extension derives the exact function names from each outgoing tool schema.
+A pre-dispatch rejection for an undeclared name may trigger one corrected model
+turn, subject to the same context and response budgets. The draft and repair
+share a per-task retry marker. Error text never supplies tool arguments.
+Only a fresh, valid model tool call can trigger execution. The normal tool
+dispatcher still rejects unknown names.

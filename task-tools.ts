@@ -25,6 +25,7 @@ import {
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import {readFile} from 'node:fs/promises';
+import {writeFileSync} from 'node:fs';
 import http from 'node:http';
 import {guard} from './context-budget.cjs';
 import {tmpdir} from 'node:os';
@@ -143,7 +144,52 @@ export function isLocalTemp(p: string, tmp: string): boolean {
 // tslint:disable-next-line:no-default-export
 export default function registerTaskTools(pi: ExtensionAPI) {
 	// pi saves a long command's output to a local temp file and points the model at it; reads of that file stay local.
-	pi.on("before_provider_request", (event, ctx) => guard(event.payload, ctx));
+	// Keep recovery in the same Pi session, with the original assignment,
+	// tool/result pairs and the outgoing token guard. Never parse a failed
+	// generation into an action. The new model turn must make its own call.
+	let pendingNameError = false;
+	let corrected = false;
+	let declared: string[] = [];
+	pi.on("before_provider_request", (event, ctx) => {
+		const body = event.payload as any;
+		if (body?.model !== "gpt-oss-120b") return;
+		declared = (body.tools ?? []).map((tool: any) => tool.function?.name)
+			.filter((name: unknown) => typeof name === "string");
+		const system = body.messages?.find((m: any) => m.role === "system");
+		if (declared.length && typeof system?.content === "string") {
+			const rule = "Use only these exact tool names: " + declared.join(", ") +
+				". Use the bare name in each function call, without any prefix or namespace.";
+			const payload = {...body, messages: body.messages.map((m: any) =>
+				m === system ? {...m, content: m.content + "\n" + rule} : m)};
+			return guard(payload, ctx);
+		}
+		return guard(body, ctx);
+	});
+	pi.on("turn_end", event => {
+		const msg = event.message as any;
+		pendingNameError = !corrected && declared.length > 0 && event.outcome === "error" &&
+			!event.toolResults.length && msg?.stopReason === "error" &&
+			/tool call validation failed:.*not in request\.tools/i.test(msg.errorMessage ?? "");
+	});
+	pi.on("agent_before_settle", event => {
+		if (event.outcome !== "error" || !pendingNameError || corrected) return;
+		// The draft and repair processes share this private task directory.
+		// Never create another retry after the first process used it.
+		const dir = process.env.PI_CODING_AGENT_DIR;
+		if (!dir) return;
+		try {
+			writeFileSync(path.join(dir, ".name-recovery"), "used", {flag:"wx", mode:0o600});
+		} catch { return; }
+		pendingNameError = false;
+		corrected = true;
+		return {
+			entries: [{type: "custom_message" as const, customType: "tool-name-correction",
+				display: false, content: "Tool name rejected before dispatch. No action ran on that turn. " +
+					"Choose a fresh call using exactly one bare name from: " + declared.join(", ") +
+					". Do not repeat completed actions."}],
+			continue: true
+		};
+	});
 	const isLocal = (p: string) => isLocalTemp(p, tmpdir());
 
 	const readOp = async (p: string) => {

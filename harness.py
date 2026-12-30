@@ -307,10 +307,13 @@ async def task_context(session, destination):
     if not destination:
         return {}
     source = (HERE/'workbook_contract.py').read_text()+'\n'+(HERE/'calculation.py').read_text()
+    source += '\n'+(HERE/'batch.py').read_text()
     invocation = f"""ctx=resolve_task({destination!r}, {session.workdir!r})
 if ctx:
     directory=Path(ctx['root'])
-    try: ctx['plan']=calc_plan(directory,(directory/'task.md').read_text())
+    try: ctx['batch']=source_batch(directory,Path(ctx['archive']))
+    except Exception as e: ctx['warnings'].append(str(e)[:100])
+    try: ctx['plan']=None if ctx.get('batch') else calc_plan(directory,(directory/'task.md').read_text())
     except Exception: ctx['plan']=None
 print(json.dumps(ctx))"""
     command = 'python3 -I -c '+shlex.quote(source+'\n'+invocation)
@@ -555,7 +558,14 @@ async def solve(session: taskbridge.Session) -> str:
                     ((HERE/'workbook_contract.py').read_text()+'\n'+(HERE/'calculation.py').read_text()+
                      "\nroot=Path.cwd()\nsave_calculation(root,json.loads((root/'calculation.json').read_text()),"+repr(destination)+")\n").encode())
                 env["PLE_CALCULATION"]="1"
-            if destination and context and not plan:
+            batch=context.get('batch')
+            if batch:
+                argv[-1]=('The local calculation tool already read the assignment and saved a partial archive. '
+                    'Complete one register batch. Return only a JSON object mapping clause numbers to section '
+                    'numbers, as strings, for applicable evidence. No tools, no prose. Skip ambiguous items. '
+                    'The harness will quote the source and reopen the saved workbook. '
+                    +json.dumps(batch,ensure_ascii=False))
+            if destination and context and not plan and not batch:
                 argv[-1] += ("\nFor this archive, start by writing build_submission.py. Write or edit this "
                     "script to run automatically from the assignment root. Use the issued templates and "
                     "generate real data with available sources. Write the candidate ZIP to .repair-candidate.zip. "
@@ -613,7 +623,17 @@ async def solve(session: taskbridge.Session) -> str:
                 except (ValueError,OSError,RuntimeError,taskbridge.TaskError) as exc:
                     await session.log("IFC check incomplete: "+type(exc).__name__)
                     session.final_message="IFC check incomplete. Saved output remains unverified."
-            if destination and context and (run.replies or plan):
+            if batch:
+                import shlex
+                code='\n'.join((HERE/file).read_text() for file in
+                               ('workbook_contract.py','calculation.py','batch.py'))
+                reply=(session.final_message or '')[:2000].replace(chr(0),'')
+                code+=f"\nprint(apply_mapping(Path({task_dir!r}),Path({destination!r}),{batch!r},{reply!r}))"
+                result=await session.exec('python3 -I -c '+shlex.quote(code),timeout_sec=45)
+                mapped=result.get('output','')[-140:] if result.get('exit_code')==0 else 'unverified'
+                await session.log('REGISTER_BATCH '+mapped)
+                session.final_message='Saved partial work. Register additions '+mapped+' Unresolved '+str(batch['unresolved'])
+            elif destination and context and (run.replies or plan):
                 try:
                     await review_delivery(session,argv,work,env,model,destination,context)
                 except (RuntimeError, OSError, ValueError, taskbridge.TaskError) as exc:

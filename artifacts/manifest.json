@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+  "created": "2026-12-30T11:56:56Z",
+  "harness": {
+    "name": "my-harness",
+    "model_api": "google-cloud/gpt-oss-120b",
+    "tree": "7d289c5b3ec0b3c8ab7223bd4ab39b2efb60c6fa5e6f177dc5806ea99a9d9236",
+    "files": {
+      ".gitignore": "100644 dd3c8c4d0823777de1d868c6326cd134b221f104",
+      "AGENTS.md": "100644 5d7c18a6d6ba553795782b9dddeba94fbcd65186",
+      "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "README.md": "100644 f31ba9be7aad106e825112fc56feb750426cc15e",
+      "batch.py": "100644 ebe6dc4360e63134e573fdf4511ef798d0c38302",
+      "calculation.py": "100644 1731416c7e9053a15a82187ff45c4802e8254b9e",
+      "completion.py": "100644 34be2b165362126d1b7490694d4678d1ab534d43",
+      "context-budget.cjs": "100644 1017371e40a17278fa82d6774594c390bd3c9e93",
+      "first_result.py": "100644 81d960c3b4d528b17007313ce48fbb7089fab89b",
+      "harness.py": "100644 1358154e5791e3f2ec3edb720d6b99aff8b5bb5f",
+      "ifc_check.py": "100644 e64dba0ad3f4f852f02c1b7436153acaf17fde64",
+      "load_check.py": "100644 35f41c4fdcee564fa33bd46a573cdeaa25667a11",
+      "package-lock.json": "100644 fcec2084cb39b508bbf4c894edaccc64413bf543",
+      "package.json": "100644 d1431a4029a770f961492f3c26dfabb1ec0c6d98",
+      "repair_runner.py": "100644 53173e6080a561b613280420e6da4e8eb2a67ffd",
+      "requirements.txt": "100644 b75e8cde1fe6aa5cf95629080cecc0977fb31455",
+      "serve.py": "100644 a0b209c2c38dc8204a48d1eb9e48b123f646707f",
+      "submission.yaml": "100644 3b82c7855237d81755698814ca7c08b72053dbd4",
+      "task-tools.ts": "100644 604f7eecb7dd799fd296e2393b6e8a8c457064a0",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "tests/context-budget.test.cjs": "100644 2328fa04333343ce9ccc281febe4a5dfec69e178",
+      "tests/fake_pi.py": "100644 32265708cf1fff75c40cac42f5f92cf9df647c88",
+      "tests/test_harness.py": "100644 756b0b36b65d226f32b4373d0938c80aad0d6f86",
+      "tests/test_workbook_contract.py": "100644 727ea8c26583115d95bf840436f749818c519ea7",
+      "validate_delivery.py": "100644 7c4765dd7d17742dd0a59c7c83b2a6d4051e2005",
+      "workbook_contract.py": "100644 8aa56a51ff659676fa94be4a4a06e75dfcd80830"
+    },
+    "commit": "68c2e033e3b941907610b41d32b5a1034cc2bf7b",
+    "dirty": false
+  },
+  "tasks": {
+    "roof-deck-design": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "pilot",
+      "trial": "roof-deck-design__RBmPe2j",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "7d289c5b3ec0b3c8ab7223bd4ab39b2efb60c6fa5e6f177dc5806ea99a9d9236",
+      "files": {
+        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "5bdab353d180dc31f119562cf0b880e415b42183"
+      },
+      "final_message": "4d8166565e211e159ec7f634961ff4acace6eb8f",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-device-takeoff": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "pilot",
+      "trial": "data-hall-device-takeoff__vkZLZsz",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "7d289c5b3ec0b3c8ab7223bd4ab39b2efb60c6fa5e6f177dc5806ea99a9d9236",
+      "files": {
+        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "01ee02d57ee7d34f1a54ef59efc167d6f769c0cf"
+      },
+      "final_message": "e5c1f5e0c77a9c3bd5ca197c33ad7fa355befc61",
+      "deleted": [],
+      "skipped": []
+    },
+    "division-26-specifications": {
+      "run": "pilot",
+      "trial": "division-26-specifications__qEgKVRJ",
+      "ended": "ok",
+      "reward": 0.03622,
+      "tree": "7d289c5b3ec0b3c8ab7223bd4ab39b2efb60c6fa5e6f177dc5806ea99a9d9236",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "5d6819d12ed0d865f3c0a191c59dc8d344105e50"
+      },
+      "final_message": "571e36defa4adf9adf7f80e9d4a4168e6a56166d",
+      "deleted": [],
+      "skipped": []
+    }
+  }
+}

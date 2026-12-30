@@ -1,0 +1,1 @@
+Saved partial work. Register additions unverified Unresolved ['Frequency response and control implementation not verified', 'Study draft requires full criteria review', 'Feeders', 'ShortCircuit', 'Photometric', 'INTERIOR DISTRIBUTION SYSTEM', 'SWITCHBOARDS', 'ENGINE-GENERATOR SET, STATIONARY (STANDBY)', 'AUTOMATIC TRANSFER SWITCHES', 'INTERIOR LIGHTING']

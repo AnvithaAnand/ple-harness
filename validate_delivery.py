@@ -18,7 +18,7 @@ def numeric(x):
     return isinstance(x,(float,int)) and not isinstance(x,bool) and math.isfinite(x)
 
 def requirements(root, brief):
-    names=re.findall(r'(?m)^\s*(?:\*\*)?\d+[.)]\s*\x60([^\x60]+\.\w+)\x60',brief)
+    names=re.findall(r'(?m)^\s*(?:#+\s*)?(?:\*\*)?(?:\d+[.)]|[-*])\s*\x60([\w.-]+\.\w+)\x60',brief)
     if not names:
         names=re.findall(r'(?m)^\s*\|\s*`([\w.-]+\.\w+)`\s*\|',brief)
     sheets={}
